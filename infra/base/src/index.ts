@@ -1,3 +1,4 @@
+import './artifacts.ts';
 import { production, staging } from './environments.ts';
 import { githubActionsProvider } from './githubPool.ts';
 import { artifactBuilder } from './project.ts';
