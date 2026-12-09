@@ -76,13 +76,19 @@ const serviceSecrets = new k8s.apiextensions.CustomResource(
 /** Where the service's secrets are mounted. */
 const secretsPath = '/var/run/secrets/codefarm';
 
+/**
+ * How long an apply waits for a Deployment's pods to become ready, rather than Pulumi's default 10
+ * minutes: a healthy rollout takes well under one, so a pod that can't start fails the apply soon.
+ */
+const rolloutTimeout = { 'pulumi.com/timeoutSeconds': '180' };
+
 const serviceLabels = { app: 'service' };
 
 /** The origin, running the image `codefarm` built, as pinned by digest. */
 new k8s.apps.v1.Deployment(
   'service',
   {
-    metadata: { name: 'service' },
+    metadata: { name: 'service', annotations: rolloutTimeout },
     spec: {
       replicas: 1,
       selector: { matchLabels: serviceLabels },
@@ -153,7 +159,7 @@ const frontendLabels = { app: 'frontend' };
 new k8s.apps.v1.Deployment(
   'frontend',
   {
-    metadata: { name: 'frontend' },
+    metadata: { name: 'frontend', annotations: rolloutTimeout },
     spec: {
       replicas: 1,
       selector: { matchLabels: frontendLabels },
