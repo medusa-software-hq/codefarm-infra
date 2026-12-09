@@ -67,3 +67,11 @@ allowArtifactAccess(
 );
 
 allowArtifactAccess('reader', 'reader', reader);
+
+// The shared cluster's nodes, in the organization's Platform project, pull the services' images
+allowArtifactAccess(
+  'platform-cluster-node',
+  'reader',
+  'serviceAccount:cluster-node@ms-platform-218efaf6.iam.gserviceaccount.com',
+  ['images'],
+);
