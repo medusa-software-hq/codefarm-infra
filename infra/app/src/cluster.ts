@@ -52,11 +52,6 @@ const provider = new k8s.Provider('platform', {
 
 const opts = { provider };
 
-/** IAP's tokens name a backend service of this project in their audience, by its number. */
-const platformProjectNumber = gcp.organizations.getProjectOutput({
-  projectId: platformProjectId,
-}).number;
-
 /** What the service's pods run as, and what IAM grants roles to through Workload Identity. */
 const serviceAccount = new k8s.core.v1.ServiceAccount(
   'service',
@@ -88,8 +83,6 @@ new k8s.apps.v1.Deployment(
               env: [
                 // Which its logs name their traces by
                 { name: 'GOOGLE_CLOUD_PROJECT', value: project },
-                // IAP's tokens name the backend it checked by this project's number
-                { name: 'CODEFARM_IAP_PROJECT_NUMBER', value: platformProjectNumber },
               ],
               resources: {
                 requests: { cpu: '100m', memory: '384Mi' },
