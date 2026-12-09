@@ -5,3 +5,5 @@ config:
   app:domain: codefarm.cloud
   app:cloudflareZoneId: fa1070a01a1f7dd6823e29fa94118a66
   app:accessTeamDomain: codefarm-production-195f.cloudflareaccess.com
+  app:namespace: codefarm-production
+  app:clusterHostname: app.codefarm.internal.medusa.software

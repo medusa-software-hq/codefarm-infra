@@ -12,6 +12,8 @@ import { join } from 'node:path';
 
 export { serviceUrl };
 
+export { clusterUrl } from './cluster.ts';
+
 /** The project this stack manages, as configured for the stack. */
 const project = gcp.organizations.getProjectOutput({});
 
