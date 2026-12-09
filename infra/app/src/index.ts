@@ -1,4 +1,5 @@
 import * as gcp from '@pulumi/gcp';
+import './llm.ts';
 
 export { clusterUrl } from './cluster.ts';
 

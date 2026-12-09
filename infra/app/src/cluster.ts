@@ -8,7 +8,7 @@ import service from '../artifacts/service.json' with { type: 'json' };
 // environment, served through the shared Gateway behind IAP
 
 /** The organization's Platform project, which the foundation runs the shared cluster in. */
-const platformProjectId = 'ms-platform-218efaf6';
+export const platformProjectId = 'ms-platform-218efaf6';
 
 const project = new pulumi.Config('gcp').require('project');
 
@@ -18,7 +18,7 @@ const config = new pulumi.Config();
 const clusterHostname = config.require('clusterHostname');
 
 /** The environment's namespace, which the foundation creates and lets this stack deploy into. */
-const namespace = config.require('namespace');
+export const namespace = config.require('namespace');
 
 const cluster = gcp.container.getClusterOutput({
   project: platformProjectId,
