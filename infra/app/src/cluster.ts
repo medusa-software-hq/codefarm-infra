@@ -3,22 +3,17 @@ import * as k8s from '@pulumi/kubernetes';
 import * as pulumi from '@pulumi/pulumi';
 import frontend from '../artifacts/frontend.json' with { type: 'json' };
 import service from '../artifacts/service.json' with { type: 'json' };
+import {
+  clusterHostname,
+  namespace,
+  platformProjectId,
+  project,
+  serviceAccountName,
+} from './environment.ts';
+import { llmApiKey } from './llm.ts';
 
 // Codefarm in the organization's shared cluster, in the namespace the foundation gave this
 // environment, served through the shared Gateway behind IAP
-
-/** The organization's Platform project, which the foundation runs the shared cluster in. */
-export const platformProjectId = 'ms-platform-218efaf6';
-
-const project = new pulumi.Config('gcp').require('project');
-
-const config = new pulumi.Config();
-
-/** Where the environment is served, under the domain its certificate covers. */
-const clusterHostname = config.require('clusterHostname');
-
-/** The environment's namespace, which the foundation creates and lets this stack deploy into. */
-export const namespace = config.require('namespace');
 
 const cluster = gcp.container.getClusterOutput({
   project: platformProjectId,
@@ -55,9 +50,31 @@ const opts = { provider };
 /** What the service's pods run as, and what IAM grants roles to through Workload Identity. */
 const serviceAccount = new k8s.core.v1.ServiceAccount(
   'service',
-  { metadata: { name: 'service' }, automountServiceAccountToken: false },
+  { metadata: { name: serviceAccountName }, automountServiceAccountToken: false },
   opts,
 );
+
+/** The secrets the Secret Manager add-on mounts into the service's pods, as their identity may. */
+const serviceSecrets = new k8s.apiextensions.CustomResource(
+  'service-secrets',
+  {
+    apiVersion: 'secrets-store.csi.x-k8s.io/v1',
+    kind: 'SecretProviderClass',
+    metadata: { name: 'service-secrets' },
+    spec: {
+      provider: 'gke',
+      parameters: {
+        secrets: pulumi.interpolate`- resourceName: "${llmApiKey.id}/versions/latest"
+  path: "llm-api-key"
+`,
+      },
+    },
+  },
+  opts,
+);
+
+/** Where the service's secrets are mounted. */
+const secretsPath = '/var/run/secrets/codefarm';
 
 const serviceLabels = { app: 'service' };
 
@@ -75,6 +92,18 @@ new k8s.apps.v1.Deployment(
         metadata: { labels: serviceLabels },
         spec: {
           serviceAccountName: serviceAccount.metadata.name,
+          // Pods on nodes that serve Workload Identity, which the Secret Manager add-on needs
+          nodeSelector: { 'iam.gke.io/gke-metadata-server-enabled': 'true' },
+          volumes: [
+            {
+              name: 'secrets',
+              csi: {
+                driver: 'secrets-store-gke.csi.k8s.io',
+                readOnly: true,
+                volumeAttributes: { secretProviderClass: serviceSecrets.metadata.name },
+              },
+            },
+          ],
           containers: [
             {
               name: 'service',
@@ -83,7 +112,10 @@ new k8s.apps.v1.Deployment(
               env: [
                 // Which its logs name their traces by
                 { name: 'GOOGLE_CLOUD_PROJECT', value: project },
+                // Read on every question, so a new version reaches it without a restart
+                { name: 'CODEFARM_LLM_API_KEY_FILE', value: `${secretsPath}/llm-api-key` },
               ],
+              volumeMounts: [{ name: 'secrets', mountPath: secretsPath, readOnly: true }],
               resources: {
                 // Mostly idle; GKE's own pods take most of the shared node's CPU
                 requests: { cpu: '25m', memory: '384Mi' },
