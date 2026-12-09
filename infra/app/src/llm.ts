@@ -1,5 +1,5 @@
 import * as gcp from '@pulumi/gcp';
-import { podsPrincipal, serviceAccountName, workerAccountName } from './environment.ts';
+import { podsPrincipal, workerAccountName } from './environment.ts';
 
 // The key with which the worker asks its model, kept in Secret Manager, which the shared
 // cluster's Secret Manager add-on mounts into the worker's pods
@@ -25,15 +25,8 @@ new gcp.secretmanager.SecretIamMember('llm-api-key-admins', {
   member: 'group:gcp-organization-admins@medusa.software',
 });
 
-// The service read it until the worker took over asking the model; it keeps reading it until the
-// image that has the worker is deployed
-for (const [name, accountName] of [
-  ['llm-api-key-service', serviceAccountName],
-  ['llm-api-key-worker', workerAccountName],
-] as const) {
-  new gcp.secretmanager.SecretIamMember(name, {
-    secretId: llmApiKey.id,
-    role: 'roles/secretmanager.secretAccessor',
-    member: podsPrincipal(accountName),
-  });
-}
+new gcp.secretmanager.SecretIamMember('llm-api-key-worker', {
+  secretId: llmApiKey.id,
+  role: 'roles/secretmanager.secretAccessor',
+  member: podsPrincipal(workerAccountName),
+});
