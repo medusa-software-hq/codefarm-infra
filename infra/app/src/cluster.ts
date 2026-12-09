@@ -86,8 +86,9 @@ new k8s.apps.v1.Deployment(
     spec: {
       replicas: 1,
       selector: { matchLabels: serviceLabels },
-      // The new pod is ready before the old one goes, within the namespace's quota
-      strategy: { rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } },
+      // The old pod goes before the new one starts: the one shared node has no room for both,
+      // so the API is briefly down while the new pod starts
+      strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } },
       template: {
         metadata: { labels: serviceLabels },
         spec: {
