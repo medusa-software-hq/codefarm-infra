@@ -88,8 +88,7 @@ new k8s.apps.v1.Deployment(
               env: [
                 // Which its logs name their traces by
                 { name: 'GOOGLE_CLOUD_PROJECT', value: project },
-                // Only IAP's token says who's calling here; anyone signed in could set headers
-                { name: 'CODEFARM_CALLER_SOURCE', value: 'iap' },
+                // IAP's tokens name the backend it checked by this project's number
                 { name: 'CODEFARM_IAP_PROJECT_NUMBER', value: platformProjectNumber },
               ],
               resources: {
