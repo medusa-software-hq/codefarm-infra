@@ -85,7 +85,8 @@ new k8s.apps.v1.Deployment(
                 { name: 'GOOGLE_CLOUD_PROJECT', value: project },
               ],
               resources: {
-                requests: { cpu: '100m', memory: '384Mi' },
+                // Mostly idle; GKE's own pods take most of the shared node's CPU
+                requests: { cpu: '25m', memory: '384Mi' },
                 limits: { memory: '512Mi' },
               },
               readinessProbe: { httpGet: { path: '/healthz', port: 'http' } },
