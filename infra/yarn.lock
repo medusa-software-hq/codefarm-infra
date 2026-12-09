@@ -885,15 +885,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pulumi/cloudflare@npm:^6.21.0":
-  version: 6.22.0
-  resolution: "@pulumi/cloudflare@npm:6.22.0"
-  dependencies:
-    "@pulumi/pulumi": "npm:^3.142.0"
-  checksum: 10c0/5d143e69fdff6d9ac8c35332cf12bbeb7e6dc7432e8099cc66e949df270c58a85f84f8ada9567051dbc6bb02f6af6e215cb5c2e141f5d5c1b900cbecaa980b00
-  languageName: node
-  linkType: hard
-
 "@pulumi/gcp@npm:^9.0.0":
   version: 9.37.1
   resolution: "@pulumi/gcp@npm:9.37.1"
@@ -1245,7 +1236,6 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "app@workspace:app"
   dependencies:
-    "@pulumi/cloudflare": "npm:^6.21.0"
     "@pulumi/gcp": "npm:^9.0.0"
     "@pulumi/kubernetes": "npm:^4.35.0"
     "@pulumi/pulumi": "npm:^3.150.0"
