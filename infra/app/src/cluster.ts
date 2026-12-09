@@ -1,7 +1,7 @@
 import * as gcp from '@pulumi/gcp';
 import * as k8s from '@pulumi/kubernetes';
 import * as pulumi from '@pulumi/pulumi';
-import frontendImage from '../artifacts/frontend-image.json' with { type: 'json' };
+import frontend from '../artifacts/frontend.json' with { type: 'json' };
 import service from '../artifacts/service.json' with { type: 'json' };
 
 // Codefarm in the organization's shared cluster, in the namespace the foundation gave this
@@ -132,7 +132,7 @@ new k8s.apps.v1.Deployment(
           containers: [
             {
               name: 'frontend',
-              image: frontendImage.image,
+              image: frontend.image,
               ports: [{ name: 'http', containerPort: 8080 }],
               resources: {
                 requests: { cpu: '10m', memory: '16Mi' },
