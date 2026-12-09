@@ -1,14 +1,9 @@
 import * as gcp from '@pulumi/gcp';
 import * as pulumi from '@pulumi/pulumi';
-import { namespace, platformProjectId } from './cluster.ts';
+import { namespace, platformProjectId, serviceAccountName } from './environment.ts';
 
 // The key with which the service asks its model, kept in Secret Manager, which the shared
 // cluster's Secret Manager add-on mounts into the service's pods
-
-const project = new pulumi.Config('gcp').require('project');
-
-/** The Kubernetes service account the service's pods run as. */
-export const serviceAccountName = 'service';
 
 const secretManagerApi = new gcp.projects.Service('secretmanager', {
   service: 'secretmanager.googleapis.com',
@@ -43,6 +38,3 @@ new gcp.secretmanager.SecretIamMember('llm-api-key-service', {
   role: 'roles/secretmanager.secretAccessor',
   member: servicePrincipal,
 });
-
-/** The key's latest version, as the add-on names it. */
-export const llmApiKeyVersion = pulumi.interpolate`projects/${project}/secrets/llm-api-key/versions/latest`;
