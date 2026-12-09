@@ -201,21 +201,28 @@ const frontendService = new k8s.core.v1.Service(
   opts,
 );
 
-for (const [name, target, healthPath] of [
-  ['service', serviceService, '/healthz'],
-  ['frontend', frontendService, '/'],
+/**
+ * How long the load balancer waits for a whole answer, 30 seconds unless told otherwise: the
+ * service streams the model's answers, which can take minutes to write.
+ */
+const serviceTimeoutSec = 600;
+
+for (const [name, target, healthPath, timeoutSec] of [
+  ['service', serviceService, '/healthz', serviceTimeoutSec],
+  ['frontend', frontendService, '/', undefined],
 ] as const) {
   const targetRef = { group: '', kind: 'Service', name: target.metadata.name };
 
   // Signs people in before the load balancer passes anything on; with no client of its own,
-  // IAP uses a Google-managed one, which lets in only the organization's members
+  // IAP uses a Google-managed one, which lets in only the organization's members; the same policy
+  // holds the load balancer's timeout
   new k8s.apiextensions.CustomResource(
     `${name}-iap`,
     {
       apiVersion: 'networking.gke.io/v1',
       kind: 'GCPBackendPolicy',
       metadata: { name: `${name}-iap` },
-      spec: { default: { iap: { enabled: true } }, targetRef },
+      spec: { default: { iap: { enabled: true }, timeoutSec }, targetRef },
     },
     opts,
   );
