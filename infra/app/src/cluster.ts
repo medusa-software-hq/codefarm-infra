@@ -3,12 +3,14 @@ import * as k8s from '@pulumi/kubernetes';
 import * as pulumi from '@pulumi/pulumi';
 import frontend from '../artifacts/frontend.json' with { type: 'json' };
 import service from '../artifacts/service.json' with { type: 'json' };
+import { databaseUrl } from './database.ts';
 import {
   clusterHostname,
   namespace,
   platformProjectId,
   project,
   serviceAccountName,
+  workerAccountName,
 } from './environment.ts';
 import { llmApiKey } from './llm.ts';
 
@@ -47,33 +49,7 @@ const provider = new k8s.Provider('platform', {
 
 const opts = { provider };
 
-/** What the service's pods run as, and what IAM grants roles to through Workload Identity. */
-const serviceAccount = new k8s.core.v1.ServiceAccount(
-  'service',
-  { metadata: { name: serviceAccountName }, automountServiceAccountToken: false },
-  opts,
-);
-
-/** The secrets the Secret Manager add-on mounts into the service's pods, as their identity may. */
-const serviceSecrets = new k8s.apiextensions.CustomResource(
-  'service-secrets',
-  {
-    apiVersion: 'secrets-store.csi.x-k8s.io/v1',
-    kind: 'SecretProviderClass',
-    metadata: { name: 'service-secrets' },
-    spec: {
-      provider: 'gke',
-      parameters: {
-        secrets: pulumi.interpolate`- resourceName: "${llmApiKey.id}/versions/latest"
-  path: "llm-api-key"
-`,
-      },
-    },
-  },
-  opts,
-);
-
-/** Where the service's secrets are mounted. */
+/** Where an origin's secrets are mounted. */
 const secretsPath = '/var/run/secrets/codefarm';
 
 /**
@@ -82,75 +58,138 @@ const secretsPath = '/var/run/secrets/codefarm';
  */
 const rolloutTimeout = { 'pulumi.com/timeoutSeconds': '180' };
 
-const serviceLabels = { app: 'service' };
+/**
+ * The image `codefarm` built, as pinned by digest, run in one of its roles: the service, which
+ * answers the API, or the worker, which runs the agent. Each runs as a Kubernetes service account
+ * of its own, which IAM lets read its secrets through Workload Identity, and is reached through a
+ * Service of its own name.
+ */
+function origin(
+  role: 'service' | 'worker',
+  accountName: string,
+  secrets: Record<string, pulumi.Input<string>>,
+  env: k8s.types.input.core.v1.EnvVar[],
+) {
+  const account = new k8s.core.v1.ServiceAccount(
+    role,
+    { metadata: { name: accountName }, automountServiceAccountToken: false },
+    opts,
+  );
 
-/** The origin, running the image `codefarm` built, as pinned by digest. */
-new k8s.apps.v1.Deployment(
-  'service',
-  {
-    metadata: { name: 'service', annotations: rolloutTimeout },
-    spec: {
-      replicas: 1,
-      selector: { matchLabels: serviceLabels },
-      // The old pod goes before the new one starts: the one shared node has no room for both,
-      // so the API is briefly down while the new pod starts
-      strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } },
-      template: {
-        metadata: { labels: serviceLabels },
-        spec: {
-          serviceAccountName: serviceAccount.metadata.name,
-          // Pods on nodes that serve Workload Identity, which the Secret Manager add-on needs
-          nodeSelector: { 'iam.gke.io/gke-metadata-server-enabled': 'true' },
-          volumes: [
-            {
-              name: 'secrets',
-              csi: {
-                driver: 'secrets-store-gke.csi.k8s.io',
-                readOnly: true,
-                volumeAttributes: { secretProviderClass: serviceSecrets.metadata.name },
-              },
-            },
-          ],
-          containers: [
-            {
-              name: 'service',
-              image: service.image,
-              ports: [{ name: 'http', containerPort: 8080 }],
-              env: [
-                // Which its logs name their traces by
-                { name: 'GOOGLE_CLOUD_PROJECT', value: project },
-                // Read on every question, so a new version reaches it without a restart
-                { name: 'CODEFARM_LLM_API_KEY_FILE', value: `${secretsPath}/llm-api-key` },
-              ],
-              volumeMounts: [{ name: 'secrets', mountPath: secretsPath, readOnly: true }],
-              resources: {
-                // Mostly idle; GKE's own pods take most of the shared node's CPU
-                requests: { cpu: '25m', memory: '384Mi' },
-                limits: { memory: '512Mi' },
-              },
-              readinessProbe: { httpGet: { path: '/healthz', port: 'http' } },
-              securityContext: {
-                runAsNonRoot: true,
-                runAsUser: 65532,
-                allowPrivilegeEscalation: false,
-                capabilities: { drop: ['ALL'] },
-              },
-            },
-          ],
+  // What the Secret Manager add-on mounts into the pods, as their identity may read
+  const secretProviderClass = new k8s.apiextensions.CustomResource(
+    `${role}-secrets`,
+    {
+      apiVersion: 'secrets-store.csi.x-k8s.io/v1',
+      kind: 'SecretProviderClass',
+      metadata: { name: `${role}-secrets` },
+      spec: {
+        provider: 'gke',
+        parameters: {
+          secrets: pulumi
+            .all(Object.entries(secrets).map(([path, id]) => pulumi.all([path, id])))
+            .apply((entries) =>
+              entries
+                .map(([path, id]) => `- resourceName: "${id}/versions/latest"\n  path: "${path}"\n`)
+                .join(''),
+            ),
         },
       },
     },
-  },
-  opts,
+    opts,
+  );
+
+  const labels = { app: role };
+
+  new k8s.apps.v1.Deployment(
+    role,
+    {
+      metadata: { name: role, annotations: rolloutTimeout },
+      spec: {
+        replicas: 1,
+        selector: { matchLabels: labels },
+        // The old pod goes before the new one starts, as the namespace's quota has no room for
+        // both; the worker gives its jobs back as it stops, and the new one carries on with them
+        strategy: { rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } },
+        template: {
+          metadata: { labels },
+          spec: {
+            serviceAccountName: account.metadata.name,
+            // Pods on nodes that serve Workload Identity, which the Secret Manager add-on needs
+            nodeSelector: { 'iam.gke.io/gke-metadata-server-enabled': 'true' },
+            volumes: [
+              {
+                name: 'secrets',
+                csi: {
+                  driver: 'secrets-store-gke.csi.k8s.io',
+                  readOnly: true,
+                  volumeAttributes: { secretProviderClass: secretProviderClass.metadata.name },
+                },
+              },
+            ],
+            containers: [
+              {
+                name: role,
+                image: service.image,
+                ports: [{ name: 'http', containerPort: 8080 }],
+                env: [
+                  { name: 'CODEFARM_ROLE', value: role },
+                  // Which its logs name their traces by
+                  { name: 'GOOGLE_CLOUD_PROJECT', value: project },
+                  { name: 'CODEFARM_DATABASE_URL_FILE', value: `${secretsPath}/database-url` },
+                  ...env,
+                ],
+                volumeMounts: [{ name: 'secrets', mountPath: secretsPath, readOnly: true }],
+                resources: {
+                  // Mostly idle, waiting on the model or the browser
+                  requests: { cpu: '25m', memory: '384Mi' },
+                  limits: { memory: '512Mi' },
+                },
+                readinessProbe: { httpGet: { path: '/healthz', port: 'http' } },
+                securityContext: {
+                  runAsNonRoot: true,
+                  runAsUser: 65532,
+                  allowPrivilegeEscalation: false,
+                  capabilities: { drop: ['ALL'] },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+    opts,
+  );
+
+  return new k8s.core.v1.Service(
+    role,
+    {
+      metadata: { name: role },
+      spec: { selector: labels, ports: [{ name: 'http', port: 80, targetPort: 'http' }] },
+    },
+    opts,
+  );
+}
+
+const workerService = origin(
+  'worker',
+  workerAccountName,
+  { 'database-url': databaseUrl.id, 'llm-api-key': llmApiKey.id },
+  // Read on every question, so a new version reaches it without a restart
+  [{ name: 'CODEFARM_LLM_API_KEY_FILE', value: `${secretsPath}/llm-api-key` }],
 );
 
-const serviceService = new k8s.core.v1.Service(
+const serviceService = origin(
   'service',
-  {
-    metadata: { name: 'service' },
-    spec: { selector: serviceLabels, ports: [{ name: 'http', port: 80, targetPort: 'http' }] },
-  },
-  opts,
+  serviceAccountName,
+  { 'database-url': databaseUrl.id },
+  // Where it tells the worker there's a job, within the namespace
+  [
+    {
+      name: 'CODEFARM_WORKER_URL',
+      value: pulumi.interpolate`http://${workerService.metadata.name}`,
+    },
+  ],
 );
 
 const frontendLabels = { app: 'frontend' };
@@ -201,14 +240,8 @@ const frontendService = new k8s.core.v1.Service(
   opts,
 );
 
-/**
- * How long the load balancer waits for a whole answer, 30 seconds unless told otherwise: the
- * service streams the model's answers, which can take minutes to write.
- */
-const serviceTimeoutSec = 600;
-
 for (const [name, target, healthPath, timeoutSec] of [
-  ['service', serviceService, '/healthz', serviceTimeoutSec],
+  ['service', serviceService, '/healthz', undefined],
   ['frontend', frontendService, '/', undefined],
 ] as const) {
   const targetRef = { group: '', kind: 'Service', name: target.metadata.name };
