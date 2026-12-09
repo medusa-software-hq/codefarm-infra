@@ -885,13 +885,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pulumi/gcp@npm:^9.0.0":
-  version: 9.37.1
-  resolution: "@pulumi/gcp@npm:9.37.1"
+"@pulumi/gcp@npm:^10.0.0":
+  version: 10.6.0
+  resolution: "@pulumi/gcp@npm:10.6.0"
   dependencies:
-    "@pulumi/pulumi": "npm:^3.142.0"
+    "@pulumi/pulumi": "npm:^3.269.0"
     "@types/express": "npm:^4.16.0"
-  checksum: 10c0/94af7e703fa2da0879b9f191934418aed31d72b3cc519f3f779f484918c7d3a23200920e57e25cc61854efceb776028e49b272b681ad0d6198a01e24b79537bd
+  checksum: 10c0/fe92f8ca1c9d8628ab90546529ef5fdb7d6cfd9b754fa48b7ad4e34aa66c35b11514d43845c3d85a5e0c1423af39e53f5bfc3bf61e9d41f71b49613cd46c33e6
   languageName: node
   linkType: hard
 
@@ -906,7 +906,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pulumi/pulumi@npm:^3.142.0, @pulumi/pulumi@npm:^3.150.0":
+"@pulumi/pulumi@npm:^3.150.0":
   version: 3.268.0
   resolution: "@pulumi/pulumi@npm:3.268.0"
   dependencies:
@@ -1236,7 +1236,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "app@workspace:app"
   dependencies:
-    "@pulumi/gcp": "npm:^9.0.0"
+    "@pulumi/gcp": "npm:^10.0.0"
     "@pulumi/kubernetes": "npm:^4.35.0"
     "@pulumi/pulumi": "npm:^3.150.0"
   languageName: unknown
@@ -1260,7 +1260,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "base@workspace:base"
   dependencies:
-    "@pulumi/gcp": "npm:^9.0.0"
+    "@pulumi/gcp": "npm:^10.0.0"
     "@pulumi/pulumi": "npm:^3.150.0"
   languageName: unknown
   linkType: soft
