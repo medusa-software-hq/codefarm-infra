@@ -12,8 +12,8 @@ export const primaryLocation = 'europe-central2';
 export const reader = `serviceAccount:reader@${projectId}.iam.gserviceaccount.com`;
 
 /**
- * Uploads what `codefarm` builds from the application code, images and Worker bundles, and opens
- * the pull requests that pin them here.
+ * Uploads the images `codefarm` builds from the application code, and opens the pull requests
+ * that pin them here.
  */
 export const artifactBuilder = new gcp.serviceaccount.Account('artifact-builder', {
   accountId: 'artifact-builder',

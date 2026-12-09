@@ -4,7 +4,6 @@
   "type": "module",
   "version": "0.0.0",
   "dependencies": {
-    "@pulumi/cloudflare": "^6.21.0",
     "@pulumi/gcp": "^9.0.0",
     "@pulumi/kubernetes": "^4.35.0",
     "@pulumi/pulumi": "^3.150.0"

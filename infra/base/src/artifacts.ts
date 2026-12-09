@@ -2,8 +2,7 @@ import * as gcp from '@pulumi/gcp';
 import * as pulumi from '@pulumi/pulumi';
 import { artifactBuilder, primaryLocation, reader } from './project.ts';
 
-// What `codefarm` builds, which the app stack references by content: images by digest, bundles by
-// their SHA-256 as the version
+// What `codefarm` builds, which the app stack references by content: images by digest
 
 const artifactRegistryApi = new gcp.projects.Service('artifact-registry-api', {
   service: 'artifactregistry.googleapis.com',
@@ -23,41 +22,23 @@ const imagesRepository = new gcp.artifactregistry.Repository(
   { dependsOn: [artifactRegistryApi] },
 );
 
-/** The JavaScript bundles of Codefarm's Workers. */
-const bundlesRepository = new gcp.artifactregistry.Repository(
-  'bundles',
-  { repositoryId: 'bundles', location: primaryLocation, format: 'GENERIC' },
-  { dependsOn: [artifactRegistryApi] },
-);
-
-/** The repositories, by the names their access is declared under. */
-const repositories = { images: imagesRepository, bundles: bundlesRepository };
-
-/**
- * Grants the member `roles/artifactregistry.<access>` on the given repositories, all of them by
- * default.
- */
+/** Grants the member `roles/artifactregistry.<access>` on the images repository. */
 export function allowArtifactAccess(
   namePrefix: string,
   access: 'reader' | 'writer',
   member: pulumi.Input<string>,
-  repositoryNames: readonly (keyof typeof repositories)[] = ['images', 'bundles'],
   opts?: pulumi.CustomResourceOptions,
 ): void {
-  for (const repositoryName of repositoryNames) {
-    const repository = repositories[repositoryName];
-
-    new gcp.artifactregistry.RepositoryIamMember(
-      `${namePrefix}-${repositoryName}`,
-      {
-        location: repository.location,
-        repository: repository.name,
-        role: `roles/artifactregistry.${access}`,
-        member,
-      },
-      opts,
-    );
-  }
+  new gcp.artifactregistry.RepositoryIamMember(
+    `${namePrefix}-images`,
+    {
+      location: imagesRepository.location,
+      repository: imagesRepository.name,
+      role: `roles/artifactregistry.${access}`,
+      member,
+    },
+    opts,
+  );
 }
 
 allowArtifactAccess(
@@ -73,5 +54,4 @@ allowArtifactAccess(
   'platform-cluster-node',
   'reader',
   'serviceAccount:cluster-node@ms-platform-218efaf6.iam.gserviceaccount.com',
-  ['images'],
 );

@@ -8,9 +8,7 @@ Changes are proposed as pull requests, previewed there, and applied after mergin
 
 From scratch, each step needs the previous one:
 
-1. The foundation creates Codefarm's projects, and the containers for the Cloudflare minter tokens and the Google sign-in client's secret.
-2. An admin adds the minter tokens and the sign-in client's secret, and sets up each Cloudflare account: its zone, and Zero Trust with its team domain. The app stack's config refers to both, and the team domain is added to the sign-in client in the foundation's Platform project.
+1. The foundation creates Codefarm's projects, each environment's namespace in the organization's shared cluster, and the container for the write-back GitHub App's key.
+2. An admin adds the write-back key.
 3. `base` is applied.
-4. "Rotate app secrets" runs, giving the app its Cloudflare token.
-5. `app` is applied.
-6. "Rotate app secrets" runs again, giving the Worker its key, now that it exists.
+4. `app` is applied.
