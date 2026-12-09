@@ -1,3 +1,4 @@
+import * as gcp from '@pulumi/gcp';
 import * as pulumi from '@pulumi/pulumi';
 
 /** The organization's Platform project, which the foundation runs the shared cluster in. */
@@ -16,3 +17,14 @@ export const namespace = config.require('namespace');
 
 /** The Kubernetes service account the service's pods run as. */
 export const serviceAccountName = 'service';
+
+/** The Kubernetes service account the worker's pods run as. */
+export const workerAccountName = 'worker';
+
+const platformProjectNumber = gcp.organizations.getProjectOutput({
+  projectId: platformProjectId,
+}).number;
+
+/** Pods running as a Kubernetes service account, as Workload Identity names them to IAM. */
+export const podsPrincipal = (accountName: string) =>
+  pulumi.interpolate`principal://iam.googleapis.com/projects/${platformProjectNumber}/locations/global/workloadIdentityPools/${platformProjectId}.svc.id.goog/subject/ns/${namespace}/sa/${accountName}`;

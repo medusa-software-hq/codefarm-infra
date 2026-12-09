@@ -1,11 +1,10 @@
 import * as gcp from '@pulumi/gcp';
-import * as pulumi from '@pulumi/pulumi';
-import { namespace, platformProjectId, serviceAccountName } from './environment.ts';
+import { podsPrincipal, serviceAccountName, workerAccountName } from './environment.ts';
 
-// The key with which the service asks its model, kept in Secret Manager, which the shared
-// cluster's Secret Manager add-on mounts into the service's pods
+// The key with which the worker asks its model, kept in Secret Manager, which the shared
+// cluster's Secret Manager add-on mounts into the worker's pods
 
-const secretManagerApi = new gcp.projects.Service('secretmanager', {
+export const secretManagerApi = new gcp.projects.Service('secretmanager', {
   service: 'secretmanager.googleapis.com',
   disableOnDestroy: false,
 });
@@ -26,15 +25,15 @@ new gcp.secretmanager.SecretIamMember('llm-api-key-admins', {
   member: 'group:gcp-organization-admins@medusa.software',
 });
 
-const platformProjectNumber = gcp.organizations.getProjectOutput({
-  projectId: platformProjectId,
-}).number;
-
-/** The service's pods, as Workload Identity names them to IAM. */
-const servicePrincipal = pulumi.interpolate`principal://iam.googleapis.com/projects/${platformProjectNumber}/locations/global/workloadIdentityPools/${platformProjectId}.svc.id.goog/subject/ns/${namespace}/sa/${serviceAccountName}`;
-
-new gcp.secretmanager.SecretIamMember('llm-api-key-service', {
-  secretId: llmApiKey.id,
-  role: 'roles/secretmanager.secretAccessor',
-  member: servicePrincipal,
-});
+// The service read it until the worker took over asking the model; it keeps reading it until the
+// image that has the worker is deployed
+for (const [name, accountName] of [
+  ['llm-api-key-service', serviceAccountName],
+  ['llm-api-key-worker', workerAccountName],
+] as const) {
+  new gcp.secretmanager.SecretIamMember(name, {
+    secretId: llmApiKey.id,
+    role: 'roles/secretmanager.secretAccessor',
+    member: podsPrincipal(accountName),
+  });
+}
