@@ -12,3 +12,4 @@ From scratch, each step needs the previous one:
 2. An admin adds the write-back key.
 3. `base` is applied.
 4. `app` is applied.
+5. An admin adds the versions of each environment's secrets: `database-url`, Neon's connection string; `llm-api-key`, OpenRouter's key; and `github-token`, a GitHub token that can read the repositories tasks work on, push branches to them and open pull requests.
