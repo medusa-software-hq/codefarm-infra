@@ -2,6 +2,7 @@ import * as gcp from '@pulumi/gcp';
 import * as k8s from '@pulumi/kubernetes';
 import * as pulumi from '@pulumi/pulumi';
 import frontend from '../artifacts/frontend.json' with { type: 'json' };
+import sandbox from '../artifacts/sandbox.json' with { type: 'json' };
 import service from '../artifacts/service.json' with { type: 'json' };
 import worker from '../artifacts/worker.json' with { type: 'json' };
 import { databaseUrl } from './database.ts';
@@ -10,9 +11,11 @@ import {
   namespace,
   platformProjectId,
   project,
+  sandboxNamespace,
   serviceAccountName,
   workerAccountName,
 } from './environment.ts';
+import { githubToken } from './github.ts';
 import { llmApiKey } from './llm.ts';
 
 // Codefarm in the organization's shared cluster, in the namespace the foundation gave this
@@ -59,6 +62,16 @@ const secretsPath = '/var/run/secrets/codefarm';
  */
 const rolloutTimeout = { 'pulumi.com/timeoutSeconds': '180' };
 
+/** What a deployable has besides its image, its secrets and its environment. */
+interface DeployableOptions {
+  /** Whether it talks to the cluster's API, as its service account, whose token is mounted. */
+  readonly clusterAccess?: boolean;
+  /** Ports it's reached at besides `http`, by its Service too. */
+  readonly ports?: readonly { readonly name: string; readonly port: number }[];
+  /** How much memory it may take, beyond what it asks for. */
+  readonly memoryLimit?: string;
+}
+
 /**
  * One of the images `codefarm` built, as pinned by digest: the service, which answers the API, or
  * the worker, which runs the agent. Each runs as a Kubernetes service account of its own, which IAM
@@ -70,10 +83,16 @@ function deployable(
   accountName: string,
   secrets: Record<string, pulumi.Input<string>>,
   env: k8s.types.input.core.v1.EnvVar[],
+  options: DeployableOptions = {},
 ) {
+  const ports = options.ports ?? [];
+
   const account = new k8s.core.v1.ServiceAccount(
     role,
-    { metadata: { name: accountName }, automountServiceAccountToken: false },
+    {
+      metadata: { name: accountName },
+      automountServiceAccountToken: options.clusterAccess ?? false,
+    },
     opts,
   );
 
@@ -132,7 +151,10 @@ function deployable(
               {
                 name: role,
                 image,
-                ports: [{ name: 'http', containerPort: 8080 }],
+                ports: [
+                  { name: 'http', containerPort: 8080 },
+                  ...ports.map(({ name, port }) => ({ name, containerPort: port })),
+                ],
                 env: [
                   // Which its logs name their traces by
                   { name: 'GOOGLE_CLOUD_PROJECT', value: project },
@@ -143,7 +165,7 @@ function deployable(
                 resources: {
                   // Mostly idle, waiting on the model or the browser
                   requests: { cpu: '25m', memory: '384Mi' },
-                  limits: { memory: '512Mi' },
+                  limits: { memory: options.memoryLimit ?? '512Mi' },
                 },
                 readinessProbe: { httpGet: { path: '/healthz', port: 'http' } },
                 securityContext: {
@@ -165,19 +187,75 @@ function deployable(
     role,
     {
       metadata: { name: role },
-      spec: { selector: labels, ports: [{ name: 'http', port: 80, targetPort: 'http' }] },
+      spec: {
+        selector: labels,
+        ports: [
+          { name: 'http', port: 80, targetPort: 'http' },
+          ...ports.map(({ name, port }) => ({ name, port, targetPort: name })),
+        ],
+      },
     },
     opts,
   );
 }
 
+/** Where tasks' sandboxes' daemons dial the worker. */
+const sandboxPort = 8081;
+
 const workerService = deployable(
   'worker',
   worker.image,
   workerAccountName,
-  { 'database-url': databaseUrl.id, 'llm-api-key': llmApiKey.id },
-  // Read on every question, so a new version reaches it without a restart
-  [{ name: 'CODEFARM_LLM_API_KEY_FILE', value: `${secretsPath}/llm-api-key` }],
+  {
+    'database-url': databaseUrl.id,
+    'llm-api-key': llmApiKey.id,
+    'github-token': githubToken.id,
+  },
+  [
+    // Read on every use, so a new version reaches it without a restart
+    { name: 'CODEFARM_LLM_API_KEY_FILE', value: `${secretsPath}/llm-api-key` },
+    { name: 'CODEFARM_GITHUB_TOKEN_FILE', value: `${secretsPath}/github-token` },
+    // Tasks' sandboxes: pods of the image `codefarm` built, in the namespace the foundation made
+    // for them, whose daemons dial the worker's Service
+    { name: 'CODEFARM_SANDBOX_NAMESPACE', value: sandboxNamespace },
+    { name: 'CODEFARM_SANDBOX_IMAGE', value: sandbox.image },
+    {
+      name: 'CODEFARM_SANDBOX_WORKER_URL',
+      value: `http://worker.${namespace}.svc.cluster.local:${sandboxPort}`,
+    },
+  ],
+  {
+    // Starts and deletes sandboxes' pods, as the foundation lets it
+    clusterAccess: true,
+    ports: [{ name: 'sandbox', port: sandboxPort }],
+    // Moves repositories in and out of sandboxes with Git
+    memoryLimit: '768Mi',
+  },
+);
+
+// The sandboxes reach the worker, at the port their daemons dial, and nothing else here
+new k8s.networking.v1.NetworkPolicy(
+  'sandboxes-to-worker',
+  {
+    metadata: { name: 'sandboxes-to-worker' },
+    spec: {
+      podSelector: { matchLabels: { app: 'worker' } },
+      policyTypes: ['Ingress'],
+      ingress: [
+        {
+          from: [
+            {
+              namespaceSelector: {
+                matchLabels: { 'kubernetes.io/metadata.name': sandboxNamespace },
+              },
+            },
+          ],
+          ports: [{ protocol: 'TCP', port: sandboxPort }],
+        },
+      ],
+    },
+  },
+  opts,
 );
 
 const serviceService = deployable(
