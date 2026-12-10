@@ -3,6 +3,7 @@ import * as k8s from '@pulumi/kubernetes';
 import * as pulumi from '@pulumi/pulumi';
 import frontend from '../artifacts/frontend.json' with { type: 'json' };
 import service from '../artifacts/service.json' with { type: 'json' };
+import worker from '../artifacts/worker.json' with { type: 'json' };
 import { databaseUrl } from './database.ts';
 import {
   clusterHostname,
@@ -59,13 +60,13 @@ const secretsPath = '/var/run/secrets/codefarm';
 const rolloutTimeout = { 'pulumi.com/timeoutSeconds': '180' };
 
 /**
- * The image `codefarm` built, as pinned by digest, run in one of its roles: the service, which
- * answers the API, or the worker, which runs the agent. Each runs as a Kubernetes service account
- * of its own, which IAM lets read its secrets through Workload Identity, and is reached through a
- * Service of its own name.
+ * One of the images `codefarm` built, as pinned by digest: the service, which answers the API, or
+ * the worker, which runs the agent. Each runs as a Kubernetes service account of its own, which IAM
+ * lets read its secrets through Workload Identity, and is reached through a Service of its own name.
  */
 function origin(
   role: 'service' | 'worker',
+  image: string,
   accountName: string,
   secrets: Record<string, pulumi.Input<string>>,
   env: k8s.types.input.core.v1.EnvVar[],
@@ -130,10 +131,9 @@ function origin(
             containers: [
               {
                 name: role,
-                image: service.image,
+                image,
                 ports: [{ name: 'http', containerPort: 8080 }],
                 env: [
-                  { name: 'CODEFARM_ROLE', value: role },
                   // Which its logs name their traces by
                   { name: 'GOOGLE_CLOUD_PROJECT', value: project },
                   { name: 'CODEFARM_DATABASE_URL_FILE', value: `${secretsPath}/database-url` },
@@ -173,6 +173,7 @@ function origin(
 
 const workerService = origin(
   'worker',
+  worker.image,
   workerAccountName,
   { 'database-url': databaseUrl.id, 'llm-api-key': llmApiKey.id },
   // Read on every question, so a new version reaches it without a restart
@@ -181,6 +182,7 @@ const workerService = origin(
 
 const serviceService = origin(
   'service',
+  service.image,
   serviceAccountName,
   { 'database-url': databaseUrl.id },
   // Where it tells the worker there's a job, within the namespace
