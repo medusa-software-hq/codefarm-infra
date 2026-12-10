@@ -50,7 +50,7 @@ const provider = new k8s.Provider('platform', {
 
 const opts = { provider };
 
-/** Where an origin's secrets are mounted. */
+/** Where a deployable's secrets are mounted. */
 const secretsPath = '/var/run/secrets/codefarm';
 
 /**
@@ -64,7 +64,7 @@ const rolloutTimeout = { 'pulumi.com/timeoutSeconds': '180' };
  * the worker, which runs the agent. Each runs as a Kubernetes service account of its own, which IAM
  * lets read its secrets through Workload Identity, and is reached through a Service of its own name.
  */
-function origin(
+function deployable(
   role: 'service' | 'worker',
   image: string,
   accountName: string,
@@ -171,7 +171,7 @@ function origin(
   );
 }
 
-const workerService = origin(
+const workerService = deployable(
   'worker',
   worker.image,
   workerAccountName,
@@ -180,7 +180,7 @@ const workerService = origin(
   [{ name: 'CODEFARM_LLM_API_KEY_FILE', value: `${secretsPath}/llm-api-key` }],
 );
 
-const serviceService = origin(
+const serviceService = deployable(
   'service',
   service.image,
   serviceAccountName,
@@ -242,22 +242,21 @@ const frontendService = new k8s.core.v1.Service(
   opts,
 );
 
-for (const [name, target, healthPath, timeoutSec] of [
-  ['service', serviceService, '/healthz', undefined],
-  ['frontend', frontendService, '/', undefined],
+for (const [name, target, healthPath] of [
+  ['service', serviceService, '/healthz'],
+  ['frontend', frontendService, '/'],
 ] as const) {
   const targetRef = { group: '', kind: 'Service', name: target.metadata.name };
 
   // Signs people in before the load balancer passes anything on; with no client of its own,
-  // IAP uses a Google-managed one, which lets in only the organization's members; the same policy
-  // holds the load balancer's timeout
+  // IAP uses a Google-managed one, which lets in only the organization's members
   new k8s.apiextensions.CustomResource(
     `${name}-iap`,
     {
       apiVersion: 'networking.gke.io/v1',
       kind: 'GCPBackendPolicy',
       metadata: { name: `${name}-iap` },
-      spec: { default: { iap: { enabled: true }, timeoutSec }, targetRef },
+      spec: { default: { iap: { enabled: true } }, targetRef },
     },
     opts,
   );
