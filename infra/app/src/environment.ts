@@ -15,6 +15,12 @@ export const clusterHostname = config.require('clusterHostname');
 /** The environment's namespace, which the foundation creates and lets this stack deploy into. */
 export const namespace = config.require('namespace');
 
+/**
+ * The namespace tasks' sandboxes run in, which the foundation creates beside the environment's,
+ * and lets the worker start and delete pods in.
+ */
+export const sandboxNamespace = `${namespace}-sandboxes`;
+
 /** The Kubernetes service account the service's pods run as. */
 export const serviceAccountName = 'service';
 
