@@ -3,3 +3,4 @@ config:
   gcp:project: codefarm-s-c20d22
   app:namespace: codefarm-staging
   app:clusterHostname: app.staging.codefarm.internal.medusa.software
+  app:apiHostname: api.staging.codefarm.internal.medusa.software

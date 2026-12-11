@@ -12,6 +12,12 @@ const config = new pulumi.Config();
 /** Where the environment is served, under the domain its certificate covers. */
 export const clusterHostname = config.require('clusterHostname');
 
+/**
+ * Where programs call the API with Codefarm's API keys, under the same domain: IAP isn't on for it,
+ * as the service tells its callers by their keys.
+ */
+export const apiHostname = config.require('apiHostname');
+
 /** The environment's namespace, which the foundation creates and lets this stack deploy into. */
 export const namespace = config.require('namespace');
 
