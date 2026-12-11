@@ -7,6 +7,7 @@ import service from '../artifacts/service.json' with { type: 'json' };
 import worker from '../artifacts/worker.json' with { type: 'json' };
 import { databaseUrl } from './database.ts';
 import {
+  apiHostname,
   clusterHostname,
   namespace,
   platformProjectId,
@@ -19,7 +20,8 @@ import { githubToken } from './github.ts';
 import { llmApiKey } from './llm.ts';
 
 // Codefarm in the organization's shared cluster, in the namespace the foundation gave this
-// environment, served through the shared Gateway behind IAP
+// environment, served through the shared Gateway behind IAP, and to programs with API keys at a
+// host of their own, which IAP isn't on for
 
 const cluster = gcp.container.getClusterOutput({
   project: platformProjectId,
@@ -258,6 +260,9 @@ new k8s.networking.v1.NetworkPolicy(
   opts,
 );
 
+/** Where the service answers programs, telling them by their API keys alone. */
+const apiPort = 8082;
+
 const serviceService = deployable(
   'service',
   service.image,
@@ -270,6 +275,38 @@ const serviceService = deployable(
       value: pulumi.interpolate`http://${workerService.metadata.name}`,
     },
   ],
+  { ports: [{ name: 'api', port: apiPort }] },
+);
+
+/**
+ * The service's port for programs, as a Service of its own, so the load balancer gives it a
+ * backend of its own, which IAP isn't on for: the service reads no header IAP sets there.
+ */
+const serviceApiService = new k8s.core.v1.Service(
+  'service-api',
+  {
+    metadata: { name: 'service-api' },
+    spec: {
+      selector: { app: 'service' },
+      ports: [{ name: 'http', port: 80, targetPort: 'api' }],
+    },
+  },
+  opts,
+);
+
+// The load balancer's own check of the API's backend, which the port for programs answers too
+new k8s.apiextensions.CustomResource(
+  'service-api-health-check',
+  {
+    apiVersion: 'networking.gke.io/v1',
+    kind: 'HealthCheckPolicy',
+    metadata: { name: 'service-api-health-check' },
+    spec: {
+      default: { config: { type: 'HTTP', httpHealthCheck: { requestPath: '/healthz' } } },
+      targetRef: { group: '', kind: 'Service', name: serviceApiService.metadata.name },
+    },
+  },
+  opts,
 );
 
 const frontendLabels = { app: 'frontend' };
@@ -388,4 +425,39 @@ new k8s.apiextensions.CustomResource(
   opts,
 );
 
+/**
+ * Routes the API's host to the service's port for programs, the API at its root, with no IAP
+ * before it: the service tells its callers by their API keys.
+ */
+new k8s.apiextensions.CustomResource(
+  'api',
+  {
+    apiVersion: 'gateway.networking.k8s.io/v1',
+    kind: 'HTTPRoute',
+    metadata: { name: 'api' },
+    spec: {
+      parentRefs: [{ name: 'shared', namespace: 'gateway', sectionName: 'https' }],
+      hostnames: [apiHostname],
+      rules: [
+        {
+          matches: [{ path: { type: 'PathPrefix', value: '/' } }],
+          filters: [
+            {
+              type: 'URLRewrite',
+              urlRewrite: {
+                path: { type: 'ReplacePrefixMatch', replacePrefixMatch: '/impl/api/' },
+              },
+            },
+          ],
+          backendRefs: [{ name: serviceApiService.metadata.name, port: 80 }],
+        },
+      ],
+    },
+  },
+  opts,
+);
+
 export const clusterUrl = `https://${clusterHostname}`;
+
+/** Where programs call the API, with API keys. */
+export const apiUrl = `https://${apiHostname}`;

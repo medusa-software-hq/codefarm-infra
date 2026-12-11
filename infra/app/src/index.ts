@@ -3,7 +3,7 @@ import './database.ts';
 import './github.ts';
 import './llm.ts';
 
-export { clusterUrl } from './cluster.ts';
+export { apiUrl, clusterUrl } from './cluster.ts';
 
 /** The project this stack manages, as configured for the stack. */
 const project = gcp.organizations.getProjectOutput({});
